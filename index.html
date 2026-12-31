@@ -189,6 +189,31 @@ const usd = n => (n < 0 ? "-$" : "$") + Math.abs(Math.round(n)).toLocaleString("
 const on = (id, fn) => { document.getElementById(id).onclick = fn; };
 let s, clock, counter;
 
+// ---------- Relationships ----------
+// The last job depends on how earlier clients were treated. The AI can't see this.
+const VOICES = [
+  ["Nguyen", "Mr. Nguyen told us you treated his family fairly.", "Mr. Nguyen's neighbor told us his family paid more than others do."],
+  ["Thompson", "Mr. Thompson says you respected his business.", "Mr. Thompson told us you knew things about his finances he never shared."],
+  ["Carter", "The Carters say you took the time to understand their yard.", "The Carters told us the price fell apart halfway through."],
+  ["Patel", "Mrs. Patel says you gave her a straight answer.", "Mrs. Patel told us you weren't straight with her."]
+];
+function townJob() {
+  const lit = name => s.lit[JOBS.findIndex(j => j.client === name)];
+  const full = s.lit.slice(0, 9).filter(Boolean).length >= 6;
+  s.fullProject = full;
+  const voice = VOICES.find(v => !!lit(v[0]) === full) || VOICES[0];
+  const line = lit(voice[0]) ? voice[1] : voice[2];
+  return full
+    ? { title:"Community center", ai:42000, right:42000,
+        ask:`"${line} We'd like you to renovate the whole community center."`,
+        lines:[["Materials",19000],["Labor",20500],["Permits and inspection",2500]],
+        ray:"\"Biggest job we've had. The number is good. The software can price it, but your clients are why they called.\"" }
+    : { title:"Community center lobby", ai:14000, right:14000,
+        ask:`"${line} We'll start you on just the lobby and see how it goes."`,
+        lines:[["Materials",6300],["Labor",6900],["Permits and inspection",800]],
+        ray:"\"The number is good. They were going to offer the whole building, but people talk. No software will tell you that.\"" };
+}
+
 // ---------- Tower scene ----------
 (function decorate() {
   let html = "";
@@ -263,6 +288,7 @@ function intro() {
 }
 
 function jobScreen() {
+  if (s.i === JOBS.length - 1) Object.assign(JOBS[s.i], townJob());
   const j = JOBS[s.i];
   const rows = j.lines.map(([a,b]) => `<tr><td>${a}</td><td>${usd(b)}</td></tr>`).join("");
   show(`${stats()}
@@ -394,6 +420,10 @@ function ending() {
       <p class="note">${style}</p>
       <h2>Your network: ${s.lit.filter(Boolean).length} of ${JOBS.length} would refer you</h2>
       ${network()}
+      <p>${s.fullProject
+        ? "Those relationships won you the whole community center, a $42,000 job."
+        : "The town board heard from your past clients and offered only the lobby, $14,000 of a $42,000 project."}
+        The AI priced every job, but it never knew how people felt about you.</p>
       <p>Each floor stands for one of the ten principles in UNESCO's <em>Recommendation on the Ethics of Artificial Intelligence</em> (2021), with names shortened. It says AI should not displace ultimate human responsibility and accountability. In this company, that responsibility is yours.</p>
       <button class="primary" id="again">Build again</button>
     </div>`);
