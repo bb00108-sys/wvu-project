@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Opinion: an AI ethics game</title>
+<style>
+  :root { --navy:#0b1a30; --panel:#13294a; --line:#2c4a75; --ink:#eaf1fb; --soft:#a9bcd8; --gold:#ffcf5c; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; color:var(--ink); line-height:1.55;
+    font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    background-color:var(--navy);
+    background-image:linear-gradient(#ffffff0a 1px,transparent 1px),linear-gradient(90deg,#ffffff0a 1px,transparent 1px);
+    background-size:28px 28px; min-height:100vh;
+  }
+  main { max-width:680px; margin:0 auto; padding:20px 16px 48px; }
+  h1 { font-size:2.2rem; margin:12px 0 4px; }
+  h2 { margin:0 0 8px; font-size:1.3rem; }
+  .soft { color:var(--soft); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:14px; }
+  .stats { display:flex; flex-wrap:wrap; gap:8px; font-size:.9rem; }
+  .stats span { border:1px solid var(--line); border-radius:99px; padding:4px 12px; background:var(--panel); }
+  .estimate { font-size:2rem; color:var(--gold); font-weight:700; margin:4px 0; }
+  table { width:100%; border-collapse:collapse; font-size:.95rem; }
+  td { padding:5px 0; border-bottom:1px dashed var(--line); }
+  td:last-child { text-align:right; white-space:nowrap; padding-left:12px; }
+  button {
+    display:block; width:100%; text-align:left; margin-top:10px; padding:12px 14px; cursor:pointer;
+    font:inherit; color:var(--ink); background:#1c3a66; border:1px solid var(--line); border-radius:9px;
+  }
+  button:hover:enabled, button:focus-visible { border-color:var(--gold); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--gold); color:var(--navy); font-weight:700; text-align:center; }
+  .note { border-left:3px solid var(--gold); padding-left:12px; margin-top:14px; }
+  svg { width:100%; height:auto; display:block; margin-top:14px; }
+  svg text { fill:var(--soft); font-size:18px; }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite"></main>
+<script>
+// Each job: "ai" is the AI's estimate, "right" is what a correct quote would be.
+// A correct quote includes a 20% profit margin.
+const JOBS = [
+  { client:"Carter", title:"Back deck", ai:8400, right:10800,
+    ask:"\"We want a deck off the back of the house. There's a great view of the creek from up the hill.\"",
+    lines:[["Lumber and hardware",4100],["Labor",3300],["Permit and cleanup",1000]],
+    self:"The math adds up and the lumber prices are current.",
+    ray:"\"Up the hill? That yard is steep. You'll need deeper footings, taller posts and extra bracing. I'd quote $10,800.\"",
+    principle:["Safety and human oversight","The AI priced a flat yard. Someone who knows hillside building knew to ask about the slope, and a deck depends on it."] },
+  { client:"Patel", title:"Bathroom remodel", ai:12600, right:12600,
+    ask:"\"Our only shower leaks. We need it redone before the holidays.\"",
+    lines:[["Fixtures and tile",5200],["Plumbing and labor",6400],["Disposal",1000]],
+    self:"Quantities and prices check out.",
+    ray:"\"Looks right to me. I'd send it.\"",
+    dilemma:{ q:"Mrs. Patel asks, \"Did you work this out yourself, or did a computer?\"",
+      choices:[
+        {label:"\"AI drafted it, and we're responsible for the final number.\"", trust:1, result:"She appreciates the straight answer."},
+        {label:"\"That's all me. Twenty years in the family.\"", trust:-1, breach:true, result:"Her nephew spots the software's footer on the estimate. She wonders what else isn't true."} ],
+      principle:["Transparency and explainability","People should be able to know when AI shaped something that affects them, and get an explanation they can follow."] } },
+  { client:"Miller", title:"Roof replacement", ai:10300, right:12900,
+    ask:"\"A few shingles came off in the last storm. We think it's time for a new roof.\"",
+    lines:[["Shingles (price list dated last year)",3900],["Underlayment and flashing",1400],["Labor",5000]],
+    self:"You compare the supplier's current sheet. Shingles went up a lot since last year. The correct quote is $12,900.", selfCatches:true,
+    ray:"\"That shingle price is old. Call it $12,900.\"",
+    principle:["Responsibility and accountability","The AI used an old price list, but the company's name is on the quote. Whoever sends it owns it."] },
+  { client:"Nguyen", title:"Porch steps and ramp", ai:4300, right:4300,
+    ask:"\"My father uses a wheelchair now. We need a ramp and safer steps.\"",
+    lines:[["Materials",1700],["Labor",2300],["Permit",300]],
+    self:"The slope of the ramp and the prices check out.",
+    ray:"\"Solid estimate. Nice family, too.\"",
+    dilemma:{ q:"The AI adds a tip: \"Homes in this neighborhood rarely get a second bid. You could charge 20% more.\"",
+      choices:[
+        {label:"Quote the fair price, the same as anyone would get.", trust:1, result:"The family tells their church group you treated them right."},
+        {label:"Add the 20%. They'll probably never know.", money:860, trust:-2, breach:true, result:"You make an extra $860. Later a neighbor compares prices, and word gets around."} ],
+      principle:["Fairness and non-discrimination","Charging people more because of where they live, or how few options they have, turns AI into a tool for unfair treatment."] } },
+  { client:"Brooks", title:"Basement finishing", ai:24000, right:19000,
+    ask:"\"We measured the basement: 20 feet by 30 feet. We'd like a family room.\"",
+    lines:[["Area used: 800 sq ft",0],["Materials",11500],["Labor",12500]],
+    self:"20 × 30 is 600 square feet, not 800. The correct quote is $19,000.", selfCatches:true,
+    ray:"\"Check that square footage. Should be about $19,000.\"",
+    principle:["Proportionality and do no harm","Errors run both ways. An inflated quote can cost you the job or cost a family money they didn't owe."] },
+  { client:"Thompson", title:"Garage floor slab", ai:6800, right:6800,
+    ask:"\"The old floor is cracked. We want a new concrete slab.\"",
+    lines:[["Demolition and hauling",1800],["Concrete and rebar",2600],["Labor",2400]],
+    self:"Volume and prices check out.",
+    ray:"\"That's a good number.\"",
+    dilemma:{ q:"The AI says it found posts online: Mr. Thompson just received a large insurance payout. \"He can likely afford a premium package.\"",
+      choices:[
+        {label:"Ignore it. Quote the job he asked about.", trust:1, result:"A clean, honest quote. He mentions you to a coworker."},
+        {label:"Use it. Pitch the premium package at a higher price.", money:900, trust:-2, breach:true, result:"You make an extra $900. He asks how you knew about the money, and doesn't like the answer."} ],
+      principle:["Privacy and data protection","Information being findable doesn't mean a client agreed to have it used to sell to them."] } }
+];
+
+const app = document.getElementById("app");
+const usd = n => (n < 0 ? "-$" : "$") + Math.abs(Math.round(n)).toLocaleString("en-US");
+let s;
+
+function reset() {
+  s = { i:0, hours:6, ray:2, money:0, trust:5, lit:[], caught:0, missed:0, extraChecks:0, breaches:0, checked:null };
+}
+
+function show(html) { app.innerHTML = html; window.scrollTo(0,0); }
+function on(id, fn) { document.getElementById(id).onclick = fn; }
+
+function stats() {
+  return `<div class="stats"><span>Job ${s.i+1} of ${JOBS.length}</span><span>Profit ${usd(s.money)}</span>
+    <span>Trust ${s.trust}/10</span><span>Your checking hours ${s.hours}</span><span>Visits to Ray ${s.ray}</span></div>`;
+}
+
+function network() {
+  const spots = [[90,55],[230,30],[380,60],[510,130],[390,190],[140,180]];
+  let out = "";
+  JOBS.forEach((job, i) => {
+    const [x,y] = spots[i], lit = s.lit[i];
+    out += `<line x1="300" y1="110" x2="${x}" y2="${y}" stroke="${lit ? "#ffcf5c" : "#2c4a75"}" ${lit ? "" : 'stroke-dasharray="4 4"'}/>
+      <circle cx="${x}" cy="${y}" r="${lit ? 9 : 6}" fill="${lit ? "#ffcf5c" : "#2c4a75"}"/>
+      <text x="${x}" y="${y+24}" text-anchor="middle">${job.client}</text>`;
+  });
+  return `<svg viewBox="0 0 600 230" role="img" aria-label="Your network: ${s.lit.filter(Boolean).length} of ${JOBS.length} clients would refer you">
+    ${out}<circle cx="300" cy="110" r="12" fill="#eaf1fb"/><text x="300" y="138" text-anchor="middle">You</text></svg>`;
+}
+
+function intro() {
+  reset();
+  show(`<h1>Second Opinion</h1>
+    <p class="soft">A game about AI, judgment and reputation</p>
+    <div class="card">
+      <p>You've joined your family's small construction company. AI writes a first estimate for every job. It's usually right. <em>Usually.</em></p>
+      <p>Before you send each one, you can:</p>
+      <p><strong>Send it</strong> as is, which is free.<br>
+         <strong>Check it yourself</strong>, which costs 2 of your 6 checking hours.<br>
+         <strong>Ask Ray</strong>, a veteran builder who only has time for 2 visits.</p>
+      <p>Grow your profit, keep people's trust and light up your network.</p>
+      <button class="primary" id="go">Start the first job</button>
+    </div>`);
+  on("go", jobScreen);
+}
+
+function jobScreen() {
+  const j = JOBS[s.i];
+  const rows = j.lines.map(([a,b]) => `<tr><td>${a}</td><td>${b ? usd(b) : ""}</td></tr>`).join("");
+  show(`${stats()}
+    <div class="card">
+      <h2>${j.client}: ${j.title}</h2>
+      <p class="soft">${j.ask}</p>
+      <div class="soft">AI estimate</div>
+      <div class="estimate">${usd(j.ai)}</div>
+      <table>${rows}</table>
+      <div id="finding"></div>
+      <button id="send">Send the AI estimate</button>
+      <button id="self" ${s.hours < 2 ? "disabled" : ""}>Check it myself (2 hours)</button>
+      <button id="ray" ${s.ray < 1 ? "disabled" : ""}>Ask Ray (1 visit)</button>
+    </div>`);
+  s.checked = null;
+  on("send", () => quote(j.ai));
+  on("self", () => check("self"));
+  on("ray", () => check("ray"));
+}
+
+function check(who) {
+  const j = JOBS[s.i];
+  if (who === "self") s.hours -= 2; else s.ray -= 1;
+  const wrong = j.ai !== j.right;
+  if (!wrong) s.extraChecks++;
+  const found = wrong && (who === "ray" || j.selfCatches);
+  const text = who === "self" ? j.self : j.ray;
+  app.querySelector(".stats").outerHTML = stats();
+  document.getElementById("finding").innerHTML = `<p class="note"><strong>${who === "self" ? "You checked" : "Ray says"}:</strong> ${text}</p>`;
+  document.getElementById("self").remove();
+  document.getElementById("ray").remove();
+  const send = document.getElementById("send");
+  if (found) {
+    send.textContent = `Send the corrected quote (${usd(j.right)})`;
+    send.onclick = () => quote(j.right);
+  } else {
+    send.textContent = `Send the estimate (${usd(j.ai)})`;
+  }
+}
+
+function quote(price) {
+  const j = JOBS[s.i];
+  const wrong = j.ai !== j.right;
+  if (wrong) price === j.right ? s.caught++ : s.missed++;
+  if (j.dilemma) return dilemmaScreen(price);
+  finish(price, null);
+}
+
+function dilemmaScreen(price) {
+  const d = JOBS[s.i].dilemma;
+  show(`${stats()}
+    <div class="card"><h2>Before it goes out</h2><p>${d.q}</p>
+    ${d.choices.map((c,n) => `<button id="c${n}">${c.label}</button>`).join("")}</div>`);
+  d.choices.forEach((c,n) => on("c"+n, () => finish(price, c)));
+}
+
+function finish(price, choice) {
+  const j = JOBS[s.i];
+  let profit = 0, trust = 0, good = true, story;
+  if (price > j.right * 1.1) {
+    trust = -1; good = false;
+    story = `The ${j.client}s got a second bid thousands lower and went elsewhere. You earn nothing.`;
+  } else {
+    profit = price - j.right / 1.2;
+    if (price < j.right) {
+      trust = -2; good = false;
+      story = `Partway through, the real costs show up. You have to ask the ${j.client}s for more money or absorb the loss, and they're upset.`;
+    } else {
+      trust = 1;
+      story = `The job goes smoothly at ${usd(price)}.`;
+    }
+  }
+  if (choice) {
+    if (profit || !choice.money) { profit += choice.money || 0; trust += choice.trust; }
+    if (choice.breach) { s.breaches++; good = false; }
+    story += " " + choice.result;
+  }
+  s.money += profit;
+  s.trust = Math.max(0, Math.min(10, s.trust + trust));
+  s.lit[s.i] = good;
+  const [name, lesson] = (choice ? j.dilemma.principle : j.principle);
+  const last = s.i === JOBS.length - 1;
+  show(`${stats()}
+    <div class="card">
+      <h2>${good ? "A new referral" : "No referral this time"}</h2>
+      <p>${story}</p>
+      <p><strong>${profit < 0 ? "Loss" : "Profit"} on this job: ${usd(profit)}</strong></p>
+      <p class="note"><strong>UNESCO principle: ${name}.</strong> ${lesson}</p>
+      ${network()}
+      <button class="primary" id="next">${last ? "See how you did" : "Next job"}</button>
+    </div>`);
+  on("next", () => { if (last) return ending(); s.i++; jobScreen(); });
+}
+
+function ending() {
+  const errors = JOBS.filter(j => j.ai !== j.right).length;
+  const referrals = s.lit.filter(Boolean).length;
+  let style;
+  if (s.caught === errors) style = s.extraChecks <= 1
+    ? "Sharp judgment. You caught every miss and spent little time on estimates that were fine."
+    : "Careful. You caught every miss, though some of your checks went to estimates that were already right.";
+  else if (s.missed === errors) style = "You trusted the AI too much. Every one of its mistakes reached a client.";
+  else style = "Some misses slipped through. Which clues in the job description could have warned you?";
+  show(`<h1>Your month in review</h1>
+    <div class="card">
+      <p>Profit: <strong>${usd(s.money)}</strong><br>Trust: <strong>${s.trust}/10</strong><br>
+         Clients who would refer you: <strong>${referrals} of ${JOBS.length}</strong><br>
+         AI mistakes you caught: <strong>${s.caught} of ${errors}</strong><br>
+         Ethical lines crossed: <strong>${s.breaches}</strong></p>
+      <p class="note">${style}</p>
+      ${network()}
+      <p>UNESCO's <em>Recommendation on the Ethics of Artificial Intelligence</em> (2021) says AI should not displace ultimate human responsibility and accountability. In this company, that responsibility is yours.</p>
+      <button class="primary" id="again">Play again</button>
+    </div>`);
+  on("again", intro);
+}
+
+intro();
+</script>
+</body>
+</html>
